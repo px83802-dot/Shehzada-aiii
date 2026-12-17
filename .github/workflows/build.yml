@@ -15,28 +15,27 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # Extract uploaded ZIP automatically
+      # Extract ZIP automatically
       - name: Extract Project ZIP
         shell: bash
         run: |
           if [ ! -f "settings.gradle" ] && [ ! -f "settings.gradle.kts" ]; then
-
-            ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
+            ZIP_FILE=$(find . -maxdepth 1 -iname "*.zip" -type f | head -n 1)
 
             if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: ZIP file not found!"
+              echo "Project ZIP not found!"
               exit 1
             fi
 
             mkdir -p "$RUNNER_TEMP/shehzada"
             unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/shehzada"
 
-            SETTINGS=$(find "$RUNNER_TEMP/shehzada" \
-              -type f \( -name settings.gradle -o -name settings.gradle.kts \) \
+            SETTINGS=$(find "$RUNNER_TEMP/shehzada" -type f \
+              \( -name settings.gradle -o -name settings.gradle.kts \) \
               | head -n 1)
 
             if [ -z "$SETTINGS" ]; then
-              echo "ERROR: Gradle project not found inside ZIP!"
+              echo "Gradle project not found!"
               exit 1
             fi
 
@@ -44,20 +43,18 @@ jobs:
             cp -a "$PROJECT_DIR/." .
           fi
 
-          echo "Project extracted successfully"
-
-      - name: Setup Java 17
+      # Java
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: ''
 
-      - name: Install Android SDK Packages
+      - name: Install Android Packages
         run: |
           sdkmanager --install \
             "platforms;android-35" \
@@ -65,25 +62,31 @@ jobs:
             "ndk;27.0.12077973" \
             "cmake;3.22.1"
 
-      - name: Accept SDK Licenses
+      - name: Accept Licenses
         run: yes | sdkmanager --licenses || true
 
-      - name: Check Project
+      # Install Gradle 8.9 directly
+      - name: Install Gradle 8.9
         run: |
-          echo "Checking Gradle files..."
+          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          unzip -q gradle-8.9-bin.zip -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
+
+      # Check project
+      - name: Check Project Files
+        run: |
+          echo "Project files:"
           ls -la
-          find . -maxdepth 2 -type f | head -100
+          test -f settings.gradle
+          test -f app/build.gradle
+          test -f app/src/main/cpp/CMakeLists.txt
 
-      - name: Build Debug APK
+      # Build APK
+      - name: Build APK
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew --no-daemon assembleDebug
-          else
-            echo "ERROR: Gradle wrapper not found!"
-            exit 1
-          fi
+          gradle --no-daemon assembleDebug
 
+      # Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
